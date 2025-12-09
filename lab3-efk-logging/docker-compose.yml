@@ -1,0 +1,95 @@
+version: '3.8'
+
+services:
+  # Elasticsearch service - stores and indexes logs
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:7.17.9
+    container_name: elasticsearch
+    environment:
+      # Configure Elasticsearch to run as a single node (no cluster setup needed)
+      - discovery.type=single-node
+      # Set Java heap size to 512MB (adjust based on your system resources)
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+      # Disable security features for educational purposes
+      - xpack.security.enabled=false
+    ports:
+      # Expose Elasticsearch HTTP API on port 9200
+      - "9200:9200"
+    volumes:
+      # Persist Elasticsearch data
+      - elasticsearch-data:/usr/share/elasticsearch/data
+    networks:
+      - efk-network
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:9200/_cluster/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  # Kibana service - web UI for visualizing logs
+  kibana:
+    image: docker.elastic.co/kibana/kibana:7.17.9
+    container_name: kibana
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    environment:
+      # Connect Kibana to Elasticsearch
+      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+      # Disable security for educational purposes
+      - xpack.security.enabled=false
+    ports:
+      # Expose Kibana web interface on port 5601
+      - "5601:5601"
+    networks:
+      - efk-network
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:5601/api/status || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  # Fluentd service - log aggregator and forwarder
+  fluentd:
+    build: ./fluentd
+    container_name: fluentd
+    volumes:
+      # Mount Fluentd configuration file
+      - ./fluentd/fluent.conf:/fluentd/etc/fluent.conf:ro
+    ports:
+      # Expose Fluentd forward protocol (TCP and UDP)
+      - "24224:24224"
+      - "24224:24224/udp"
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    networks:
+      - efk-network
+    environment:
+      # Fluentd environment variables
+      - FLUENTD_CONF=fluent.conf
+
+  # Test application - generates sample logs
+  app:
+    build: ./app
+    container_name: test-logger-app
+    depends_on:
+      - fluentd
+    networks:
+      - efk-network
+    environment:
+      # Fluentd connection settings
+      - FLUENTD_HOST=fluentd
+      - FLUENTD_PORT=24224
+    # Application sends logs directly to Fluentd via forward protocol
+
+# Named volumes for data persistence
+volumes:
+  elasticsearch-data:
+    driver: local
+
+# Custom network for service communication
+networks:
+  efk-network:
+    driver: bridge
+
