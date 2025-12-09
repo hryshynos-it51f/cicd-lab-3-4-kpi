@@ -3,6 +3,7 @@
 Test Application for EFK Stack
 This application generates structured JSON logs that are collected by Fluentd
 and forwarded to Elasticsearch for visualization in Kibana.
+Also exposes Prometheus metrics for monitoring.
 """
 
 import json
@@ -12,6 +13,7 @@ import sys
 import time
 import traceback
 from datetime import datetime
+from prometheus_client import Counter, Histogram, start_http_server
 
 # Import Fluentd sender
 # Note: IDE may show "Unresolved reference" warning if fluent-logger is not installed locally
@@ -27,6 +29,14 @@ except ImportError:
 # Connect to Fluentd service on port 24224
 FLUENTD_HOST = os.getenv('FLUENTD_HOST', 'fluentd')
 FLUENTD_PORT = int(os.getenv('FLUENTD_PORT', 24224))
+
+# Prometheus metrics
+REQUESTS = Counter("app_requests_total", "Total requests")
+ERRORS = Counter("app_errors_total", "Total errors")
+LATENCY = Histogram("app_request_latency_seconds", "Request latency")
+
+# Log counter for tracking iterations
+log_counter = 0
 
 
 if FluentSender:
@@ -73,6 +83,7 @@ def simulate_error():
         # Intentionally cause an error
         result = 10 / 0
     except ZeroDivisionError as e:
+        ERRORS.inc()
         error_data = {
             'error_type': 'ZeroDivisionError',
             'operation': 'division',
@@ -81,48 +92,51 @@ def simulate_error():
         }
         send_log('ERROR', "Division by zero error occurred", error_data)
 
+def process():
+    """Process a single request iteration"""
+    global log_counter
+    with LATENCY.time():
+        REQUESTS.inc()
+        
+        log_counter += 1
+        
+        # Log different severity levels
+        if log_counter % 10 == 0:
+            send_log('CRITICAL', f"Critical log message #{log_counter}", {
+                'counter': log_counter,
+                'severity': 'critical'
+            })
+        elif log_counter % 7 == 0:
+            send_log('ERROR', f"Error log message #{log_counter}", {
+                'counter': log_counter,
+                'severity': 'error'
+            })
+            # Simulate an error every 7th log
+            simulate_error()
+        elif log_counter % 5 == 0:
+            send_log('WARNING', f"Warning log message #{log_counter}", {
+                'counter': log_counter,
+                'severity': 'warning'
+            })
+        else:
+            send_log('INFO', f"Info log message #{log_counter}", {
+                'counter': log_counter,
+                'severity': 'info'
+            })
+        
+        # Log debug information occasionally
+        if log_counter % 3 == 0:
+            send_log('DEBUG', f"Debug log message #{log_counter}", {
+                'counter': log_counter,
+                'severity': 'debug'
+            })
+
 def main():
-    """Main application loop that generates logs"""
     send_log('INFO', "Application started")
-    
-    log_counter = 0
     
     try:
         while True:
-            log_counter += 1
-            
-            # Log different severity levels
-            if log_counter % 10 == 0:
-                send_log('CRITICAL', f"Critical log message #{log_counter}", {
-                    'counter': log_counter,
-                    'severity': 'critical'
-                })
-            elif log_counter % 7 == 0:
-                send_log('ERROR', f"Error log message #{log_counter}", {
-                    'counter': log_counter,
-                    'severity': 'error'
-                })
-                # Simulate an error every 7th log
-                simulate_error()
-            elif log_counter % 5 == 0:
-                send_log('WARNING', f"Warning log message #{log_counter}", {
-                    'counter': log_counter,
-                    'severity': 'warning'
-                })
-            else:
-                send_log('INFO', f"Info log message #{log_counter}", {
-                    'counter': log_counter,
-                    'severity': 'info'
-                })
-            
-            # Log debug information occasionally
-            if log_counter % 3 == 0:
-                send_log('DEBUG', f"Debug log message #{log_counter}", {
-                    'counter': log_counter,
-                    'severity': 'debug'
-                })
-            
-            # Wait 3 seconds before next log
+            process()
             time.sleep(3)
             
     except KeyboardInterrupt:
@@ -144,5 +158,7 @@ def main():
                 pass
 
 if __name__ == "__main__":
+    # Start Prometheus metrics server in background
+    start_http_server(9091)
     main()
 

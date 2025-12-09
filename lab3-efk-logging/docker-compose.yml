@@ -26,7 +26,6 @@ services:
       timeout: 10s
       retries: 5
 
-  # Kibana service - web UI for visualizing logs
   kibana:
     image: docker.elastic.co/kibana/kibana:7.17.9
     container_name: kibana
@@ -39,7 +38,6 @@ services:
       # Disable security for educational purposes
       - xpack.security.enabled=false
     ports:
-      # Expose Kibana web interface on port 5601
       - "5601:5601"
     networks:
       - efk-network
@@ -82,6 +80,30 @@ services:
       - FLUENTD_HOST=fluentd
       - FLUENTD_PORT=24224
     # Application sends logs directly to Fluentd via forward protocol
+    ports:
+      - "9091:9091"
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml
+    depends_on:
+      - app
+    networks:
+      - efk-network
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+    networks:
+      - efk-network
 
 # Named volumes for data persistence
 volumes:
